@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Quantitative Finance</title>
+<style>
+@font-face{font-family:"Source Serif 4";src:url(fonts/source-serif-4-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Source Serif 4";src:url(fonts/source-serif-4-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{--bg:#faf9f5;--ink:#1f1e1d;--muted:#6b6a65;--rule:#d9d6cc;--blue:#2f6fad}
+@media (prefers-color-scheme:dark){:root{--bg:#262624;--ink:#f0eee6;--muted:#a6a39a;--rule:#4a4944;--blue:#8fbcea}}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Source Serif 4",Georgia,serif;display:flex;align-items:center;justify-content:center}
+main{width:min(360px,86vw);visibility:hidden}
+main.on{visibility:visible}
+.wm{font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 28px}
+h1{font-size:28px;margin:0 0 20px;font-weight:700}
+label{display:block;font-size:15px;color:var(--muted);margin-bottom:6px}
+input[type=password]{width:100%;box-sizing:border-box;font:inherit;font-size:18px;padding:9px 10px;border:1px solid var(--rule);background:transparent;color:var(--ink);border-radius:0}
+input[type=password]:focus{outline:2px solid var(--blue);outline-offset:1px}
+.row{display:flex;align-items:center;justify-content:space-between;margin-top:16px}
+.rem{font-size:15px;color:var(--ink);margin:0;display:flex;gap:8px;align-items:center}
+button{font:inherit;font-size:16px;font-weight:700;padding:8px 20px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+#msg{min-height:24px;margin:16px 0 0;font-size:15px;color:var(--muted)}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<main id="gate">
+<p class="wm">Quantitative Finance</p>
+<h1>Enter the password</h1>
+<form id="f">
+<label for="pw">Password</label>
+<input type="password" id="pw" autocomplete="current-password" autofocus required>
+<div class="row"><label class="rem"><input type="checkbox" id="rem" checked> Remember me on this browser</label><button type="submit">Open</button></div>
+<p id="msg" role="status"></p>
+</form>
+</main>
+<script>
+(function(){
+const KEYNAME="qf-site-key-v1",$=id=>document.getElementById(id);
+const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const b64e=b=>btoa(String.fromCharCode.apply(null,new Uint8Array(b)));
+if(location.hash==="#lock"){try{localStorage.removeItem(KEYNAME)}catch(e){}history.replaceState(null,"",location.pathname)}
+let ck=null;const realFetch=window.fetch.bind(window);
+async function dec(url){
+  const r=await realFetch(url,{cache:"no-cache"});if(!r.ok)throw new Error("missing "+url);
+  const b=new Uint8Array(await r.arrayBuffer());
+  return crypto.subtle.decrypt({name:"AES-GCM",iv:b.subarray(0,12)},ck,b.subarray(12));
+}
+const text=async url=>new TextDecoder().decode(await dec(url));
+async function open(raw){
+  ck=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
+  const html=await text("site.enc");
+  window.fetch=function(u,o){
+    if(typeof u==="string"&&/^lessons\/[\w.-]+$/.test(u))
+      return dec(u+".enc").then(b=>new Response(b,{status:200,headers:{"Content-Type":u.endsWith(".json")?"application/json":"text/html"}}),()=>new Response("",{status:404}));
+    return realFetch(u,o);
+  };
+  window.__qfMap=function(frame){
+    frame.setAttribute("src","about:blank");
+    dec("map.enc").then(b=>{frame.src=URL.createObjectURL(new Blob([b],{type:"text/html"}))});
+  };
+  window.__qfLock=function(){try{localStorage.removeItem(KEYNAME)}catch(e){}location.reload()};
+  document.open();document.write(html);document.close();
+}
+async function start(){
+  let saved=null;try{saved=localStorage.getItem(KEYNAME)}catch(e){}
+  if(saved){try{await open(b64d(saved));return}catch(e){try{localStorage.removeItem(KEYNAME)}catch(_){}}}
+  $("gate").classList.add("on");
+  let kj=null;try{const r=await fetch("key.json",{cache:"no-cache"});if(r.ok)kj=await r.json()}catch(e){}
+  if(!kj){$("f").querySelector("button").disabled=true;$("msg").innerHTML='No password has been set yet. The owner sets one on the <a href="set-password.html">set password</a> page.';return}
+  $("f").addEventListener("submit",async ev=>{
+    ev.preventDefault();$("msg").textContent="Checking…";
+    try{
+      const base=await crypto.subtle.importKey("raw",new TextEncoder().encode($("pw").value),"PBKDF2",false,["deriveKey"]);
+      const k=await crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:b64d(kj.salt),iterations:kj.iter},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+      const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64d(kj.iv)},k,b64d(kj.ct));
+      if($("rem").checked){try{localStorage.setItem(KEYNAME,b64e(raw))}catch(e){}}
+      $("msg").textContent="Opening…";
+      await open(raw);
+    }catch(e){$("msg").textContent="That password is not right.";$("pw").select()}
+  });
+}
+start();
+})();
+</script>
+</body>
+</html>
